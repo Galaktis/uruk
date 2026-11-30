@@ -26,24 +26,7 @@ caching, tenancy, MCP, and the §14 phased roadmap). Read it before making struc
 ## Commands
 
 Dependencies are managed with **uv**. Requires Python 3.15, uv, and Docker (for Postgres/Redis).
-
-```bash
-docker compose up -d postgres redis   # backing services only (tests need Postgres up); = `just up`
-uv sync                            # install/refresh runtime + dev deps
-
-uv run python manage.py migrate            # apply migrations (public + tenant schemas)
-uv run python manage.py makemigrations
-uv run python manage.py runserver          # local dev server
-
-uv run pytest                              # run the full suite
-uv run pytest tests/test_x.py::test_y      # run a single test
-uv run coverage run -m pytest && uv run coverage report
-
-uv run ruff check .                # lint (ruff "ALL" ruleset, line-length 160)
-uv run ruff check --fix .          # autofix
-uv run ruff format .               # format
-uv run ty check                    # type-check (Astral ty + django-stubs, no suppressions)
-```
+Every routine command is a `just` recipe (`just --list`).
 
 Real Postgres is required — there is no SQLite fallback (`django-tenants` needs schemas).
 A bare `docker compose up` also builds and starts the `app` service (the `Dockerfile` image) on
@@ -85,43 +68,14 @@ the release, `up --build` builds the checkout.
 All configuration is environment-driven (no committed `.env`); settings live in `config/settings.py`
 reading `URUK_*` variables. The full variable reference is in README.md "Configuration" (mirrored
 by `docker-compose.yml` comments and the default site's `/configuration` page — keep all three in
-sync when adding a variable). Key behavioral switches:
-
-- `URUK_DEBUG` — when `False` (default), production behaviours apply.
-- `URUK_DB_POOL` — Django 6 native psycopg3 connection pooling (default on); no external
-  pooler needed.
-- Cache backend is chosen by environment: **Redis** when `URUK_REDIS_URL` is set, else **Postgres**
-  (`DatabaseCache` over the shared `uruk_cache` table in the public schema). Every cache key is
-  prefixed with the active tenant schema (`caching.keys.tenant_key_function`) so cached output
-  never leaks across tenants.
-- Granian tuning: `URUK_WORKERS`, `URUK_BLOCKING_THREADS`, `URUK_BACKPRESSURE`,
-  `URUK_RESPAWN_FAILED_WORKERS`, `URUK_WORKERS_LIFETIME`, `URUK_WORKERS_MAX_RSS` — forwarded by
-  `docker-entrypoint.sh` as `GRANIAN_*` options with production defaults (README "Server tuning").
-- OpenTelemetry uses the **standard `OTEL_*` variables** (the one family not renamed to `URUK_*`).
-  `OTEL_EXPORTER_OTLP_ENDPOINT` is the gate: unset, the SDK is never imported
-  (`config/telemetry.py`); set, requests/psycopg/redis are traced and every request span carries
-  the tenant schema as `uruk.tenant`.
-- `SECRET_KEY` comes from `URUK_SECRET_KEY`.
+sync when adding a variable).
+Every cache key is prefixed with the active tenant schema (`caching.keys.tenant_key_function`), so cached output never leaks across tenants.
 
 ## Architecture
 
 The project is split into focused modules (see `ARCHITECTURE.md §13`). Every model has a
 **UUIDv7 primary key** (`common.models.UUID7Model`, using Python 3.14's stdlib `uuid.uuid7()`)
 and `created`/`updated` timestamps (`TimestampedModel`).
-
-```
-config/       # settings, urls, wsgi/asgi
-common/       # UUID7Model / TimestampedModel base classes, validators, typed tenancy/user helpers
-tenants/      # SHARED (public schema): Tenant, Domain
-content/      # TENANT schema: Page, Element, Asset, Setting, PageDependency + serving views
-services/     # shared service layer (content ops, portability) — the single source of truth
-rendering/    # renderer registry + built-in block kinds + RenderContext
-caching/      # computed-page/fragment cache + dependency-graph invalidation
-api/          # django-ninja routers + schemas, authorised by Django permissions
-mcp_server/   # MCP server: tools over the service layer (named to avoid the `mcp` SDK clash)
-studio/       # /_studio/: htmx review UI for humans (Django templates, vendored htmx)
-tests/        # outside-in integration suite
-```
 
 ### The default website
 
