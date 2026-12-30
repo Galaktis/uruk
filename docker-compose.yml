@@ -68,7 +68,7 @@ services:
       - "8001:8001"
 
   postgres:
-    image: postgres:18
+    image: postgres:19
     environment:
       POSTGRES_DB: uruk
       POSTGRES_USER: uruk
